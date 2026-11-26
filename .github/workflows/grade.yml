@@ -1,0 +1,91 @@
+name: 자동 채점
+
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: grade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  grade:
+    # 템플릿 저장소 자신은 채점하지 않는다.
+    if: github.repository != 'daelim-spring-2026/jp-boot-template'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 내 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: 코드가 들어왔는지 확인
+        id: check
+        run: |
+          n=$(find src/main/java/org/example/ch04 -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+          echo "count=$n" >> "$GITHUB_OUTPUT"
+          echo "엔티티 파일 $n 개"
+
+      - name: 안내 (아직 코드가 없을 때)
+        if: steps.check.outputs.count == '0'
+        run: |
+          {
+            echo "# 아직 채점할 코드가 없습니다"
+            echo
+            echo "정상입니다. 엔티티를 아직 안 옮겼을 때 나오는 안내입니다."
+            echo
+            echo '- `src/main/java/org/example/ch04/` 아래에 실전예제 엔티티를 넣으세요 (import 는 jakarta.persistence).'
+            echo '- Repository 는 `org.example` 아래 아무 패키지에 두면 됩니다 (예: `org.example.repository`).'
+            echo '- 넣고 push 하면 자동으로 채점됩니다.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 채점 테스트는 jp-grader 의 boot/ 아래에 있다 (CH04~07 순수 JPA 채점과 분리)
+      - name: 채점 테스트 내려받기
+        if: steps.check.outputs.count != '0'
+        uses: actions/checkout@v4
+        with:
+          repository: daelim-spring-2026/jp-grader
+          path: .grader
+
+      - name: 채점 테스트 얹기
+        if: steps.check.outputs.count != '0'
+        run: |
+          set -e
+          for d in .grader/boot/week*/; do
+            w=$(basename "$d")
+            mkdir -p "src/test/java/org/example/grader/$w"
+            cp "$d"*.java "src/test/java/org/example/grader/$w/"
+            echo "  + $w"
+          done
+
+      - name: JDK 21 준비
+        if: steps.check.outputs.count != '0'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 채점 테스트 실행
+        if: steps.check.outputs.count != '0'
+        run: |
+          mvn -B -Dtest='org/example/grader/**/*Test.java' \
+              -DfailIfNoSpecifiedTests=false \
+              -Dmaven.test.failure.ignore=true \
+              test
+
+      - name: 채점 요약
+        if: steps.check.outputs.count != '0'
+        run: python3 .grader/scripts/summarize.py
+
+      - name: 채점 결과 보관
+        if: always() && steps.check.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: grade
+          path: grade.md
+          if-no-files-found: ignore

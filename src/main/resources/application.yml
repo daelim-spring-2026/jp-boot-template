@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:shop        # 내장 H2 (H2 서버를 따로 켜지 않는다. 실행이 끝나면 데이터는 사라진다)
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true

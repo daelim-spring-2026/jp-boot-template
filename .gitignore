@@ -1,0 +1,8 @@
+target/
+*.class
+.idea/
+*.iml
+*.mv.db
+*.trace.db
+.DS_Store
+!.mvn/wrapper/maven-wrapper.jar
